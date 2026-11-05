@@ -33,20 +33,27 @@ uint32_t pendingBpm = 120;
 DMAMEM int16_t loopBuffer[LOOP_SAMPLES];
 
 
+#include <Audio.h>
+#include <Wire.h>
+#include <SPI.h>
+#include <SD.h>
+#include <SerialFlash.h>
+
 // GUItool: begin automatically generated code
-AudioPlayMemory          hiHat;          //xy=838,653
-AudioPlayMemory          kick;           //xy=966,546
-AudioPlayMemory          snare;          //xy=968,597
-AudioEffectEnvelope      hiHatEnvelope;      //xy=979,649.5
-AudioSynthSimpleDrum     tom;          //xy=982,703
-AudioInputI2S            i2s1; //xy=1136,444
-AudioPlaySdRaw           playSdRaw1; //xy=1178,520
-AudioMixer4              drumMixer;      //xy=1186,603
-AudioMixer4              mixerR;         //xy=1387,414
-AudioMixer4              mixerL;         //xy=1393,516
-AudioMixer4              recordMixer;    //xy=1400,611
-AudioRecordQueue         recordQueue;    //xy=1578,611
-AudioOutputUSB           usb1; //xy=1600,457
+AudioPlayMemory          hiHat;          //xy=739.4666748046875,710
+AudioPlayMemory          kick;           //xy=867.4666748046875,603
+AudioPlayMemory          snare;          //xy=869.4666748046875,654
+AudioEffectEnvelope      hiHatEnvelope;  //xy=880.4666748046875,706
+AudioSynthSimpleDrum     tom;            //xy=883.4666748046875,760
+AudioInputI2S            i2s1;           //xy=1037.4666748046875,501
+AudioPlaySdRaw           playSdRaw1;     //xy=1079.4666748046875,577
+AudioMixer4              drumMixer;      //xy=1087.4666748046875,660
+AudioMixer4              mixerR;         //xy=1288.4666748046875,471
+AudioMixer4              mixerL;         //xy=1294.4666748046875,573
+AudioMixer4              recordMixer;    //xy=1301.4666748046875,668
+AudioRecordQueue         recordQueue;    //xy=1479.4666748046875,668
+AudioOutputI2S           i2s2;           //xy=1500.4666748046875,453
+AudioOutputUSB           usb1;           //xy=1501.4666748046875,514
 AudioConnection          patchCord1(hiHat, hiHatEnvelope);
 AudioConnection          patchCord2(kick, 0, drumMixer, 0);
 AudioConnection          patchCord3(snare, 0, drumMixer, 1);
@@ -61,10 +68,12 @@ AudioConnection          patchCord11(playSdRaw1, 0, mixerL, 2);
 AudioConnection          patchCord12(drumMixer, 0, mixerL, 1);
 AudioConnection          patchCord13(drumMixer, 0, mixerR, 1);
 AudioConnection          patchCord14(mixerR, 0, usb1, 0);
-AudioConnection          patchCord15(mixerL, 0, usb1, 1);
-AudioConnection          patchCord16(recordMixer, recordQueue);
-AudioControlSGTL5000      sgtl5000_1;
+AudioConnection          patchCord15(mixerR, 0, i2s2, 0);
+AudioConnection          patchCord16(mixerL, 0, usb1, 1);
+AudioConnection          patchCord17(mixerL, 0, i2s2, 1);
+AudioConnection          patchCord18(recordMixer, recordQueue);
 // GUItool: end automatically generated code
+
 
 
 AudioAnalyzePeak peakL;
