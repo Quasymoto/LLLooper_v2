@@ -1,0 +1,16 @@
+{
+	"folders": [
+		{
+			"path": "../../LLLooper"
+		},
+		{
+			"name": "SD_CardReader",
+			"path": "../../SD_CardReader"
+		},
+		{
+			"name": "USB_Looper",
+			"path": ".."
+		}
+	],
+	"settings": {}
+}
