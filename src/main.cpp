@@ -14,10 +14,12 @@ const uint8_t RECORD_BUTTON_PIN = 31;
 const uint8_t CLEAR_LOOP_BUTTON_PIN = 32;
 const uint8_t SD_CS = BUILTIN_SDCARD;
 const uint32_t BUTTON_DEBOUNCE_MS = 25;
-const uint8_t REC_LED = 39;
+const uint32_t REC_LED_PULSE_US = 80000;
+const uint8_t REC_LED = 33;
 const uint8_t BPM_POT_PIN = 38;
 const uint8_t DRUM_STYLE_POT_PIN = 40;
-const uint8_t SYNC_IN_PIN = 33;
+const uint8_t SYNC_IN_PIN = 34;
+const uint8_t DRUM_VOL_PIN = 41;
 
 constexpr uint8_t LCD_RS = 24;
 constexpr uint8_t LCD_ENABLE = 25;
@@ -30,10 +32,26 @@ const uint32_t SAMPLE_RATE = 44100;
 const uint32_t MIN_BPM = 60;
 const uint32_t MAX_BPM = 180;
 const uint32_t BPM_DEADBAND = 2;
+const uint32_t MIN_SYNC_BPM = 60;
+const uint32_t MAX_SYNC_BPM = 180;
+const uint32_t MIN_SYNC_INTERVAL_US =
+    60000000UL / MAX_SYNC_BPM;
+const uint32_t MAX_SYNC_INTERVAL_US =
+    60000000UL / MIN_SYNC_BPM;
 const uint32_t BEATS_PER_LOOP = 8;
 const uint32_t SAMPLES_PER_BEAT = SAMPLE_RATE * 60 / 120;
 const uint32_t LOOP_SAMPLES = SAMPLES_PER_BEAT * BEATS_PER_LOOP;
 const char LOOP_FILE[] = "LOOP1.RAW";
+const char LOOP_FILE2[] = "LOOP2.RAW";
+const char LOOP_FILE3[] = "LOOP3.RAW";
+const char LOOP_FILE4[] = "LOOP4.RAW";
+const char* const LOOP_FILES[] = {
+    LOOP_FILE,
+    LOOP_FILE2,
+    LOOP_FILE3,
+    LOOP_FILE4
+};
+const uint8_t LOOP_FILE_COUNT = 4;
 
 const uint8_t KICK_PATTERNS[5][16] = {
     {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, // Rock
@@ -68,23 +86,23 @@ uint8_t selectedDrumStyle = 0;
 // 4 Sekunden Mono-Audio bei 44,1 kHz.
 DMAMEM int16_t loopBuffer[LOOP_SAMPLES];
 
+
 // GUItool: begin automatically generated code
-AudioPlayMemory          hiHat;          //xy=842,1021
-AudioSynthWaveform       waveform;       //xy=844,645
-AudioPlayMemory          kick;           //xy=970,914
-AudioPlayMemory          snare;          //xy=972,965
-AudioEffectEnvelope      hiHatEnvelope;  //xy=983,1017
-AudioSynthSimpleDrum     tom;            //xy=986,1071
-AudioEffectEnvelope      MetronomeEnvelope; //xy=1068,646
-AudioInputI2S            i2s1;           //xy=1140,812
-AudioPlaySdRaw           playSdRaw1;     //xy=1182,888
-AudioMixer4              drumMixer;      //xy=1190,971
-AudioMixer4              mixerR;         //xy=1391,782
-AudioMixer4              mixerL;         //xy=1397,884
-AudioMixer4              recordMixer;    //xy=1416,984
-AudioRecordQueue         recordQueue;    //xy=1582,979
-AudioOutputI2S           i2s2;           //xy=1603,764
-AudioOutputUSB           usb1;           //xy=1604,825
+AudioPlayMemory          hiHat;          //xy=287,637
+AudioSynthWaveform       waveform;       //xy=289,261
+AudioPlayMemory          kick;           //xy=415,530
+AudioPlayMemory          snare;          //xy=417,581
+AudioEffectEnvelope      hiHatEnvelope;  //xy=428,633
+AudioSynthSimpleDrum     tom;            //xy=431,687
+AudioEffectEnvelope      MetronomeEnvelope; //xy=513,262
+AudioInputI2S            i2s1;           //xy=585,428
+AudioPlaySdRaw           playSdRaw1;     //xy=627,504
+AudioMixer4              drumMixer;      //xy=635,587
+AudioMixer4              mixerR;         //xy=836,398
+AudioMixer4              mixerL;         //xy=842,500
+AudioMixer4              recordMixer;    //xy=861,600
+AudioRecordQueue         recordQueue;    //xy=1031,598
+AudioOutputI2S           i2s2;           //xy=1048,380
 AudioConnection          patchCord1(hiHat, hiHatEnvelope);
 AudioConnection          patchCord2(waveform, MetronomeEnvelope);
 AudioConnection          patchCord3(kick, 0, drumMixer, 0);
@@ -102,14 +120,11 @@ AudioConnection          patchCord14(playSdRaw1, 0, mixerL, 2);
 AudioConnection          patchCord15(playSdRaw1, 0, recordMixer, 2);
 AudioConnection          patchCord16(drumMixer, 0, mixerL, 1);
 AudioConnection          patchCord17(drumMixer, 0, mixerR, 1);
-AudioConnection          patchCord18(mixerR, 0, usb1, 0);
-AudioConnection          patchCord19(mixerR, 0, i2s2, 0);
-AudioConnection          patchCord20(mixerL, 0, usb1, 1);
-AudioConnection          patchCord21(mixerL, 0, i2s2, 1);
-AudioConnection          patchCord22(recordMixer, recordQueue);
-AudioControlSGTL5000     sgtl5000_1;     //xy=905,824
+AudioConnection          patchCord18(mixerR, 0, i2s2, 0);
+AudioConnection          patchCord19(mixerL, 0, i2s2, 1);
+AudioConnection          patchCord20(recordMixer, recordQueue);
+AudioControlSGTL5000     sgtl5000_1;     //xy=350,440
 // GUItool: end automatically generated code
-
 
 LiquidCrystal lcd(LCD_RS, LCD_ENABLE, LCD_D4, LCD_D5, LCD_D6, LCD_D7);
 
@@ -130,11 +145,20 @@ bool sequencePlaying = false;
 bool recording = false;
 bool loopAvailable = false;
 bool recordingRequest = false;
+const char* currentLoopFile = LOOP_FILE;
+bool recLedOn = false;
 uint32_t recordedSamples = 0;
+uint32_t nextRecLedBeatMicros = 0;
+uint32_t recLedPulseEndMicros = 0;
 uint32_t sequenceStartMicros = 0;
 int lastStep = -1;
 int lastBeat = -1;
 int stepNow = 0;
+volatile uint32_t pendingSyncPulseMicros = 0;
+volatile bool syncPulsePending = false;
+uint32_t lastSyncPulseMicros = 0;
+uint32_t lastExternalSyncMicros = 0;
+bool externalSyncActive = false;
 
 void startRecording();
 void stopRecording();
@@ -147,6 +171,25 @@ void playDrumStep(uint8_t step);
 void updateDrumStyle();
 void playMetronome(uint8_t step);
 void updateDisplay(uint8_t genreIndex);
+void updateRecordLed();
+void updateDrumVol();
+void updateSyncIn();
+void startSequence(uint32_t nowMicros);
+
+void syncPulseIsr()
+{
+    pendingSyncPulseMicros = micros();
+    syncPulsePending = true;
+}
+
+void startSequence(uint32_t nowMicros)
+{
+    sequencePlaying = true;
+    sequenceStartMicros = nowMicros;
+    lastStep = -1;
+    lastBeat = -1;
+    Serial.println("Sequenz gestartet");
+}
 
 void setup()
 {
@@ -165,19 +208,25 @@ void setup()
     pinMode(RECORD_BUTTON_PIN, INPUT_PULLUP);
     pinMode(CLEAR_LOOP_BUTTON_PIN, INPUT_PULLUP);
     pinMode(BPM_POT_PIN, INPUT);
+    pinMode(DRUM_VOL_PIN, INPUT);
+    pinMode(DRUM_STYLE_POT_PIN, INPUT);
     pinMode(REC_LED, OUTPUT);
     digitalWrite(REC_LED, LOW);
     pinMode(SYNC_IN_PIN, INPUT_PULLDOWN);
+    attachInterrupt(digitalPinToInterrupt(SYNC_IN_PIN),
+                    syncPulseIsr, RISING);
 
     lcd.begin(20, 4);
     lcd.clear();
-
+  
     mixerL.gain(0, 0.7f);
     mixerL.gain(1, 0.7f);
     mixerL.gain(2, 0.7f);
+    mixerL.gain(3, 0.7f);
     mixerR.gain(0, 0.7f);
     mixerR.gain(1, 0.7f);
     mixerR.gain(2, 0.7f);
+    mixerR.gain(3, 0.7f);
     drumMixer.gain(0, 1.0f);
     drumMixer.gain(1, 1.0f);
     drumMixer.gain(2, 1.0f);
@@ -224,15 +273,7 @@ void setup()
 
 void loop()
 {
-  /* if (peakL.available()) {
-    Serial.print("I2S L: ");
-    Serial.println(peakL.read(), 4);
-}
 
-if (peakR.available()) {
-    Serial.print("I2S R: ");
-    Serial.println(peakR.read(), 4);
-} */
     startButton.update();
     recordButton.update();
     clearLoopButton.update();
@@ -240,15 +281,12 @@ if (peakR.available()) {
     uint32_t nowMicros = micros();
 
     if (startButton.fallingEdge()) {
-        sequencePlaying = !sequencePlaying;
         if (sequencePlaying) {
-            sequenceStartMicros = nowMicros;
-            lastStep = -1;
-            lastBeat = -1;
-            Serial.println("Sequenz gestartet");
-        } else {
+            sequencePlaying = false;
             Serial.println("Sequenz gestoppt");
             stopRecording();
+        } else {
+            startSequence(nowMicros);
         }
     }
 
@@ -263,8 +301,11 @@ if (peakR.available()) {
             Serial.println("Record angefordert");
         }
     }
-    if(recordingRequest && stepNow == 0) {
+    if (recordingRequest && (!sequencePlaying || stepNow == 0)) {
         startRecording();
+        if (recording && !sequencePlaying) {
+            startSequence(nowMicros);
+        }
         recordingRequest = false;
     }
 
@@ -273,11 +314,16 @@ if (peakR.available()) {
     }
 
 
-    updateBpm();
+    updateSyncIn();
+    if (!externalSyncActive) {
+        updateBpm();
+    }
     updateRecording();
     updateSequence(nowMicros);
     updateDrumStyle();
+    updateRecordLed();
     updateDisplay(selectedDrumStyle);
+    updateDrumVol();
 }
 
 void startRecording()
@@ -288,8 +334,9 @@ void startRecording()
     }
 
     recordedSamples = 0;
-    loopAvailable = false;
     recording = true;
+    recLedOn = false;
+    nextRecLedBeatMicros = micros();
     recordQueue.begin();
     Serial.println("Aufnahme gestartet (8 Beats)");
 }
@@ -297,6 +344,8 @@ void startRecording()
 void stopRecording()
 {
     recording = false;
+    recLedOn = false;
+    digitalWrite(REC_LED, LOW);
     recordQueue.end();
 
     while (recordQueue.available()) {
@@ -328,36 +377,64 @@ void updateRecording()
 
 void saveLoopToSD()
 {
-    Serial.println("Speichere LOOP1.RAW...");
+    Serial.println("Speichere Loop...");
 
-    if (SD.exists(LOOP_FILE) && !SD.remove(LOOP_FILE)) {
+    const char* targetFile = nullptr;
+
+    // Erste freie Loop-Datei suchen
+    for (uint8_t i = 0; i < LOOP_FILE_COUNT; i++) {
+        if (!SD.exists(LOOP_FILES[i])) {
+            targetFile = LOOP_FILES[i];
+            break;
+        }
+    }
+
+    // Wenn alle vier Dateien existieren, LOOP1 überschreiben
+    if (targetFile == nullptr) {
+        targetFile = LOOP_FILE;
+        Serial.println("Alle 4 Loop-Dateien vorhanden – LOOP1 wird überschrieben");
+    }
+
+    // Zieldatei löschen, falls sie existiert
+    if (SD.exists(targetFile) && !SD.remove(targetFile)) {
         Serial.println("Fehler: Alte Loop-Datei konnte nicht gelöscht werden");
         return;
     }
 
+    // Datei öffnen
+    File loopFile = SD.open(targetFile, FILE_WRITE);
 
-        File loopFile = SD.open(LOOP_FILE, FILE_WRITE);
-        if (!loopFile) {
-            Serial.println("Fehler: LOOP1.RAW konnte nicht geöffnet werden");
-            return;
-        }
-
-        uint32_t bytesToWrite = LOOP_SAMPLES * sizeof(loopBuffer[0]);
-        uint32_t bytesWritten = loopFile.write(
-            reinterpret_cast<const uint8_t*>(loopBuffer), bytesToWrite);
-        loopFile.close();
-
-        if (bytesWritten != bytesToWrite) {
-            SD.remove(LOOP_FILE);
-            Serial.println("Fehler: Loop wurde nicht vollständig gespeichert");
-            return;
+    if (!loopFile) {
+        Serial.println("Fehler: Loop-Datei konnte nicht geöffnet werden");
+        return;
     }
 
+    // Daten schreiben
+    uint32_t bytesToWrite = LOOP_SAMPLES * sizeof(loopBuffer[0]);
 
+    uint32_t bytesWritten = loopFile.write(
+        reinterpret_cast<const uint8_t*>(loopBuffer),
+        bytesToWrite
+    );
+
+    loopFile.close();
+
+    // Schreibvorgang prüfen
+    if (bytesWritten != bytesToWrite) {
+        SD.remove(targetFile);
+        Serial.println("Fehler: Loop wurde nicht vollständig gespeichert");
+        return;
+    }
+
+    playSdRaw1.stop();
+    currentLoopFile = targetFile;
     loopAvailable = true;
-    playSdRaw1.play(LOOP_FILE);
-    Serial.println("Loop 1 gespeichert und gestartet");
-    }
+    playSdRaw1.play(currentLoopFile);
+
+    Serial.print("Loop erfolgreich gespeichert: ");
+    Serial.println(targetFile);
+    Serial.println("Loop gespeichert und gestartet");
+}
 
 
 void clearLoop()
@@ -368,19 +445,91 @@ void clearLoop()
 
     playSdRaw1.stop();
     loopAvailable = false;
+    currentLoopFile = LOOP_FILE;
 
     if (!sdCardReady) {
         Serial.println("Loop kann nicht gelöscht werden: SD-Karte fehlt");
         return;
     }
 
-    if (SD.exists(LOOP_FILE) && !SD.remove(LOOP_FILE)) {
-        Serial.println("Fehler: LOOP.RAW konnte nicht gelöscht werden");
-        return;
+    for (uint8_t i = 0; i < LOOP_FILE_COUNT; i++) {
+        if (SD.exists(LOOP_FILES[i]) && !SD.remove(LOOP_FILES[i])) {
+            Serial.print("Fehler: Loop-Datei konnte nicht gelöscht werden: ");
+            Serial.println(LOOP_FILES[i]);
+            return;
+        }
     }
 
     recordedSamples = 0;
     Serial.println("Loop gelöscht");
+}
+
+void updateSyncIn()
+{
+    uint32_t pulseTimeMicros = 0;
+    bool newPulse = false;
+
+    noInterrupts();
+    if (syncPulsePending) {
+        pulseTimeMicros = pendingSyncPulseMicros;
+        syncPulsePending = false;
+        newPulse = true;
+    }
+    interrupts();
+
+    if (newPulse) {
+        if (lastSyncPulseMicros != 0) {
+            const uint32_t pulseInterval =
+                pulseTimeMicros - lastSyncPulseMicros;
+
+            if (pulseInterval >= MIN_SYNC_INTERVAL_US &&
+                pulseInterval <= MAX_SYNC_INTERVAL_US) {
+                uint32_t newBpm = 60000000UL / pulseInterval;
+                if (newBpm < MIN_SYNC_BPM) {
+                    newBpm = MIN_SYNC_BPM;
+                } else if (newBpm > MAX_SYNC_BPM) {
+                    newBpm = MAX_SYNC_BPM;
+                }
+
+                if (!externalSyncActive) {
+                    externalSyncActive = true;
+                    Serial.println("Sync-In aktiv");
+                }
+
+                const uint32_t oldBeatDuration =
+                    60000000UL / bpm;
+                const uint32_t newBeatDuration =
+                    60000000UL / newBpm;
+                const uint64_t oldBarDuration =
+                    static_cast<uint64_t>(oldBeatDuration) * BEATS_PER_LOOP;
+                const uint32_t elapsedInBar =
+                    static_cast<uint32_t>(
+                        (pulseTimeMicros - sequenceStartMicros) %
+                        oldBarDuration);
+                const uint32_t newElapsedInBar =
+                    static_cast<uint32_t>(
+                        static_cast<uint64_t>(elapsedInBar) *
+                        newBeatDuration / oldBeatDuration);
+
+                sequenceStartMicros =
+                    pulseTimeMicros - newElapsedInBar;
+                bpm = newBpm;
+                pendingBpm = newBpm;
+                lastExternalSyncMicros = pulseTimeMicros;
+            }
+        }
+
+        lastSyncPulseMicros = pulseTimeMicros;
+    }
+
+    if (externalSyncActive) {
+        const uint32_t beatDuration = 60000000UL / bpm;
+        if (micros() - lastExternalSyncMicros > beatDuration * 5UL / 2UL) {
+            externalSyncActive = false;
+            lastSyncPulseMicros = 0;
+            Serial.println("Sync-In verloren");
+        }
+    }
 }
 
 void updateBpm()
@@ -436,16 +585,18 @@ void updateSequence(uint32_t nowMicros)
 
     if (step != lastStep) {
         lastStep = step;
-        playDrumStep(step);
-        playMetronome(step);
         stepNow = step;
+        playDrumStep(step);
 
+        if(step % 4 == 0 && (recording || recordingRequest)) {
+        playMetronome(step);
+        }
     }
 
     if (beat != lastBeat) {
         lastBeat = beat;
         if (beat == 0 && loopAvailable) {
-            playSdRaw1.play(LOOP_FILE);
+            playSdRaw1.play(currentLoopFile);
         }
     }
 }
@@ -542,8 +693,6 @@ void updateDisplay(uint8_t genreIndex)
         recVisible = false;
     }
 
-    digitalWrite(REC_LED, recording && recVisible ? HIGH : LOW);
-
     if (displayedBpm != bpm) {
         char line[21];
         snprintf(line, sizeof(line), "BPM: %lu",
@@ -575,9 +724,35 @@ void updateDisplay(uint8_t genreIndex)
     }
 }
 
+void updateRecordLed()
+{
+    if (!recording) {
+        if (recLedOn) {
+            digitalWrite(REC_LED, LOW);
+            recLedOn = false;
+        }
+        return;
+    }
+
+    const uint32_t nowMicros = micros();
+    if (recLedOn &&
+        static_cast<int32_t>(nowMicros - recLedPulseEndMicros) >= 0) {
+        digitalWrite(REC_LED, LOW);
+        recLedOn = false;
+    }
+
+    if (!recLedOn &&
+        static_cast<int32_t>(nowMicros - nextRecLedBeatMicros) >= 0) {
+        digitalWrite(REC_LED, HIGH);
+        recLedOn = true;
+        recLedPulseEndMicros = nowMicros + REC_LED_PULSE_US;
+        nextRecLedBeatMicros = nowMicros + 60000000UL / bpm;
+    }
+}
+
 void playMetronome(uint8_t step)
 {
-    if(step % 4 == 0) {
+    if(step % 16 == 0) {
         waveform.frequency(1500);
         MetronomeEnvelope.decay(45);
         waveform.amplitude(0.75f);
@@ -587,5 +762,28 @@ void playMetronome(uint8_t step)
         waveform.amplitude(0.45f);
     }
     MetronomeEnvelope.noteOn();
-    MetronomeEnvelope.noteOff();
+//    MetronomeEnvelope.noteOff();
+}
+
+void updateDrumVol()
+{
+    uint32_t potTotal = 0;
+    for (uint8_t i = 0; i < 8; ++i) {
+        potTotal += analogRead(DRUM_VOL_PIN);
+    }
+
+    const uint32_t potValue = potTotal / 8; // Mittelwert Bildung
+    const int drumVol = map(potValue, 0, 1023, 0, 100); //Mappe den Poti Bereich von 0,1024 auf 0,100
+
+    static int lastDrumVol = -1;
+    if (drumVol == lastDrumVol) {
+        return;
+    }
+
+    const float gain = drumVol / 100.0f;
+    drumMixer.gain(0, gain);
+    drumMixer.gain(1, gain);
+    drumMixer.gain(2, gain);
+    drumMixer.gain(3, gain);
+    lastDrumVol = drumVol;
 }
