@@ -2,6 +2,7 @@
 #include <Audio.h>
 #include <Bounce.h>
 #include <SD.h>
+#include <EEPROM.h>
 #include "AudioSampleKick.h"  
 #include "AudioSampleSnare.h"  
 #include "AudioSampleHihat.h"  
@@ -14,6 +15,7 @@ const uint8_t RECORD_BUTTON_PIN = 31;
 const uint8_t CLEAR_LOOP_BUTTON_PIN = 32;
 const uint8_t SD_CS = BUILTIN_SDCARD;
 const uint32_t BUTTON_DEBOUNCE_MS = 25;
+const uint32_t CLEAR_LOOP_LONG_PRESS_MS = 1500;
 const uint32_t REC_LED_PULSE_US = 80000;
 const uint8_t REC_LED = 33;
 const uint8_t BPM_POT_PIN = 38;
@@ -52,6 +54,9 @@ const char* const LOOP_FILES[] = {
     LOOP_FILE4
 };
 const uint8_t LOOP_FILE_COUNT = 4;
+constexpr uint8_t LOOP_HISTORY_MAGIC = 0x4C;
+constexpr int LOOP_HISTORY_EEPROM_ADDRESS = 0;
+constexpr uint8_t INVALID_LOOP_SLOT = 0xFF;
 
 const uint8_t KICK_PATTERNS[5][16] = {
     {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, // Rock
@@ -145,7 +150,16 @@ bool sequencePlaying = false;
 bool recording = false;
 bool loopAvailable = false;
 bool recordingRequest = false;
+bool countInStarted = false;
+bool clearLoopPending = false;
+uint8_t countInElapsedBeats = 0;
 const char* currentLoopFile = LOOP_FILE;
+uint8_t loopHistory[LOOP_FILE_COUNT] = {};
+uint8_t loopHistoryCount = 0;
+uint8_t loopStartBeat = 0;
+uint8_t recordingStartBeat = 0;
+uint32_t clearLoopPressedAtMillis = 0;
+bool clearLoopLongPressHandled = false;
 bool recLedOn = false;
 uint32_t recordedSamples = 0;
 uint32_t nextRecLedBeatMicros = 0;
@@ -153,17 +167,23 @@ uint32_t recLedPulseEndMicros = 0;
 uint32_t sequenceStartMicros = 0;
 int lastStep = -1;
 int lastBeat = -1;
-int stepNow = 0;
 volatile uint32_t pendingSyncPulseMicros = 0;
 volatile bool syncPulsePending = false;
 uint32_t lastSyncPulseMicros = 0;
 uint32_t lastExternalSyncMicros = 0;
 bool externalSyncActive = false;
 
-void startRecording();
+void startRecording(uint8_t startBeat);
 void stopRecording();
 void saveLoopToSD();
-void clearLoop();
+void clearLastLoop(bool startPreviousLoop = true);
+void clearAllLoops();
+void loadLoopHistory();
+void persistLoopHistory();
+void forgetLoopSlot(uint8_t slot);
+void rememberLoopSlot(uint8_t slot);
+bool loopHistoryContains(uint8_t slot);
+uint8_t currentSequenceBeat();
 void updateRecording();
 void updateBpm();
 void updateSequence(uint32_t nowMicros);
@@ -182,13 +202,132 @@ void syncPulseIsr()
     syncPulsePending = true;
 }
 
-void startSequence(uint32_t nowMicros)
+bool loopHistoryContains(uint8_t slot)
 {
-    sequencePlaying = true;
-    sequenceStartMicros = nowMicros;
-    lastStep = -1;
-    lastBeat = -1;
-    Serial.println("Sequenz gestartet");
+    for (uint8_t i = 0; i < loopHistoryCount; ++i) {
+        if (loopHistory[i] == slot) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void persistLoopHistory()
+{
+    EEPROM.update(LOOP_HISTORY_EEPROM_ADDRESS, INVALID_LOOP_SLOT);
+    EEPROM.update(LOOP_HISTORY_EEPROM_ADDRESS + 1, loopHistoryCount);
+
+    for (uint8_t i = 0; i < LOOP_FILE_COUNT; ++i) {
+        const uint8_t slot =
+            i < loopHistoryCount ? loopHistory[i] : INVALID_LOOP_SLOT;
+        EEPROM.update(LOOP_HISTORY_EEPROM_ADDRESS + 2 + i, slot);
+    }
+
+    EEPROM.update(LOOP_HISTORY_EEPROM_ADDRESS, LOOP_HISTORY_MAGIC);
+}
+
+void forgetLoopSlot(uint8_t slot)
+{
+    for (uint8_t i = 0; i < loopHistoryCount; ++i) {
+        if (loopHistory[i] == slot) {
+            for (uint8_t j = i + 1; j < loopHistoryCount; ++j) {
+                loopHistory[j - 1] = loopHistory[j];
+            }
+            --loopHistoryCount;
+            persistLoopHistory();
+            return;
+        }
+    }
+}
+
+void rememberLoopSlot(uint8_t slot)
+{
+    if (slot >= LOOP_FILE_COUNT) {
+        return;
+    }
+
+    for (uint8_t i = 0; i < loopHistoryCount; ++i) {
+        if (loopHistory[i] == slot) {
+            for (uint8_t j = i + 1; j < loopHistoryCount; ++j) {
+                loopHistory[j - 1] = loopHistory[j];
+            }
+            --loopHistoryCount;
+            break;
+        }
+    }
+
+    if (loopHistoryCount == LOOP_FILE_COUNT) {
+        for (uint8_t i = 1; i < loopHistoryCount; ++i) {
+            loopHistory[i - 1] = loopHistory[i];
+        }
+        --loopHistoryCount;
+    }
+
+    loopHistory[loopHistoryCount++] = slot;
+    persistLoopHistory();
+}
+
+void loadLoopHistory()
+{
+    loopHistoryCount = 0;
+    const uint8_t storedCount =
+        EEPROM.read(LOOP_HISTORY_EEPROM_ADDRESS + 1);
+    bool storedHistoryValid =
+        EEPROM.read(LOOP_HISTORY_EEPROM_ADDRESS) == LOOP_HISTORY_MAGIC &&
+        storedCount <= LOOP_FILE_COUNT;
+    bool historyChanged = !storedHistoryValid;
+
+    if (storedHistoryValid) {
+        for (uint8_t i = 0; i < storedCount; ++i) {
+            const uint8_t slot =
+                EEPROM.read(LOOP_HISTORY_EEPROM_ADDRESS + 2 + i);
+            if (slot >= LOOP_FILE_COUNT) {
+                loopHistoryCount = 0;
+                historyChanged = true;
+                break;
+            }
+            if (SD.exists(LOOP_FILES[slot]) && !loopHistoryContains(slot)) {
+                loopHistory[loopHistoryCount++] = slot;
+            }
+        }
+        if (loopHistoryCount != storedCount) {
+            historyChanged = true;
+        }
+    }
+
+    for (uint8_t slot = 0; slot < LOOP_FILE_COUNT; ++slot) {
+        if (SD.exists(LOOP_FILES[slot]) && !loopHistoryContains(slot)) {
+            loopHistory[loopHistoryCount++] = slot;
+            historyChanged = true;
+        }
+    }
+
+    if (historyChanged) {
+        persistLoopHistory();
+    }
+
+    if (loopHistoryCount > 0) {
+        currentLoopFile = LOOP_FILES[loopHistory[loopHistoryCount - 1]];
+        loopAvailable = true;
+    } else {
+        currentLoopFile = LOOP_FILE;
+        loopAvailable = false;
+    }
+    loopStartBeat = 0;
+}
+
+uint8_t currentSequenceBeat()
+{
+    if (!sequencePlaying) {
+        return 0;
+    }
+
+    const uint32_t beatDurationMicros = 60000000UL / bpm;
+    return static_cast<uint8_t>(
+        ((micros() - sequenceStartMicros) / beatDurationMicros) %
+        BEATS_PER_LOOP
+    );
 }
 
 void setup()
@@ -263,6 +402,7 @@ void setup()
 
     sdCardReady = SD.begin(SD_CS);
     if (sdCardReady) {
+        loadLoopHistory();
         Serial.println("SD-Karte OK");
     } else {
         Serial.println("SD-Karte nicht gefunden");
@@ -279,10 +419,14 @@ void loop()
     clearLoopButton.update();
 
     uint32_t nowMicros = micros();
+    uint32_t nowMillis = millis();
 
     if (startButton.fallingEdge()) {
         if (sequencePlaying) {
             sequencePlaying = false;
+            recordingRequest = false;
+            countInStarted = false;
+            countInElapsedBeats = 0;
             Serial.println("Sequenz gestoppt");
             stopRecording();
         } else {
@@ -292,25 +436,52 @@ void loop()
 
     if (recordButton.fallingEdge()) {
         if (recording) {
-            
             stopRecording();
             recordingRequest = false;
+            countInStarted = false;
+            countInElapsedBeats = 0;
             Serial.println("Aufnahme abgebrochen");
+        } else if (recordingRequest) {
+            recordingRequest = false;
+            countInStarted = false;
+            countInElapsedBeats = 0;
+            Serial.println("Count-in abgebrochen");
+        } else if (!sdCardReady) {
+            Serial.println("Aufnahme nicht möglich: SD-Karte fehlt");
         } else {
             recordingRequest = true;
+            countInStarted = false;
+            countInElapsedBeats = 0;
             Serial.println("Record angefordert");
+            if (!sequencePlaying) {
+                startSequence(nowMicros);
+            }
         }
-    }
-    if (recordingRequest && (!sequencePlaying || stepNow == 0)) {
-        startRecording();
-        if (recording && !sequencePlaying) {
-            startSequence(nowMicros);
-        }
-        recordingRequest = false;
     }
 
     if (clearLoopButton.fallingEdge()) {
-        clearLoop();
+        clearLoopPressedAtMillis = nowMillis;
+        clearLoopLongPressHandled = false;
+    }
+
+    if (!clearLoopLongPressHandled &&
+        clearLoopButton.read() == LOW &&
+        nowMillis - clearLoopPressedAtMillis >= CLEAR_LOOP_LONG_PRESS_MS) {
+        clearLoopLongPressHandled = true;
+        clearAllLoops();
+    }
+
+    if (clearLoopButton.risingEdge() && !clearLoopLongPressHandled) {
+        clearLoopLongPressHandled = true;
+        if (nowMillis - clearLoopPressedAtMillis >=
+            CLEAR_LOOP_LONG_PRESS_MS) {
+            clearAllLoops();
+        } else if (sequencePlaying) {
+            clearLoopPending = true;
+            Serial.println("Loop löschen am nächsten Beat 0 angefordert");
+        } else {
+            clearLastLoop();
+        }
     }
 
 
@@ -319,14 +490,14 @@ void loop()
         updateBpm();
     }
     updateRecording();
-    updateSequence(nowMicros);
+    updateSequence(micros());
     updateDrumStyle();
     updateRecordLed();
     updateDisplay(selectedDrumStyle);
     updateDrumVol();
 }
 
-void startRecording()
+void startRecording(uint8_t startBeat)
 {
     if (!sdCardReady) {
         Serial.println("Aufnahme nicht möglich: SD-Karte fehlt");
@@ -334,6 +505,7 @@ void startRecording()
     }
 
     recordedSamples = 0;
+    recordingStartBeat = startBeat;
     recording = true;
     recLedOn = false;
     nextRecLedBeatMicros = micros();
@@ -375,37 +547,64 @@ void updateRecording()
     }
 }
 
+static void resumeLoopPlayback(bool shouldResume)
+{
+    if (shouldResume && !playSdRaw1.play(currentLoopFile)) {
+        Serial.println("Fehler: Vorheriger Loop konnte nicht wieder gestartet werden");
+    }
+}
+
 void saveLoopToSD()
 {
     Serial.println("Speichere Loop...");
 
-    const char* targetFile = nullptr;
+    uint8_t targetSlot = LOOP_FILE_COUNT;
 
     // Erste freie Loop-Datei suchen
     for (uint8_t i = 0; i < LOOP_FILE_COUNT; i++) {
         if (!SD.exists(LOOP_FILES[i])) {
-            targetFile = LOOP_FILES[i];
+            targetSlot = i;
             break;
         }
     }
 
-    // Wenn alle vier Dateien existieren, LOOP1 überschreiben
-    if (targetFile == nullptr) {
-        targetFile = LOOP_FILE;
-        Serial.println("Alle 4 Loop-Dateien vorhanden – LOOP1 wird überschrieben");
+    // Bei voller Karte eine inaktive Loop-Datei ersetzen.
+    if (targetSlot == LOOP_FILE_COUNT) {
+        for (uint8_t i = 0; i < LOOP_FILE_COUNT; i++) {
+            if (LOOP_FILES[i] != currentLoopFile) {
+                targetSlot = i;
+                break;
+            }
+        }
+
+        if (targetSlot == LOOP_FILE_COUNT) {
+            Serial.println("Fehler: Keine inaktive Loop-Datei zum Überschreiben");
+            return;
+        }
+
+        Serial.println("Alle 4 Loop-Dateien vorhanden – inaktive Datei wird überschrieben");
+    }
+
+    const char* targetFile = LOOP_FILES[targetSlot];
+    const bool resumeCurrentLoop = playSdRaw1.isPlaying();
+    if (resumeCurrentLoop) {
+        playSdRaw1.stop();
     }
 
     // Zieldatei löschen, falls sie existiert
     if (SD.exists(targetFile) && !SD.remove(targetFile)) {
         Serial.println("Fehler: Alte Loop-Datei konnte nicht gelöscht werden");
+        resumeLoopPlayback(resumeCurrentLoop);
         return;
     }
+    forgetLoopSlot(targetSlot);
 
     // Datei öffnen
     File loopFile = SD.open(targetFile, FILE_WRITE);
 
     if (!loopFile) {
         Serial.println("Fehler: Loop-Datei konnte nicht geöffnet werden");
+        resumeLoopPlayback(resumeCurrentLoop);
         return;
     }
 
@@ -421,47 +620,123 @@ void saveLoopToSD()
 
     // Schreibvorgang prüfen
     if (bytesWritten != bytesToWrite) {
-        SD.remove(targetFile);
+        if (!SD.remove(targetFile)) {
+            Serial.println("Fehler: Unvollständige Loop-Datei konnte nicht entfernt werden");
+        }
         Serial.println("Fehler: Loop wurde nicht vollständig gespeichert");
+        resumeLoopPlayback(resumeCurrentLoop);
         return;
     }
 
-    playSdRaw1.stop();
     currentLoopFile = targetFile;
+    rememberLoopSlot(targetSlot);
+    loopStartBeat = recordingStartBeat;
     loopAvailable = true;
-    playSdRaw1.play(currentLoopFile);
+    if (!playSdRaw1.play(currentLoopFile)) {
+        Serial.println("Fehler: Gespeicherter Loop konnte nicht gestartet werden");
+    } else if (sequencePlaying) {
+        const uint32_t beatDurationMicros = 60000000UL / bpm;
+        lastBeat = static_cast<uint8_t>(
+            ((micros() - sequenceStartMicros) / beatDurationMicros) %
+            BEATS_PER_LOOP
+        );
+    }
 
     Serial.print("Loop erfolgreich gespeichert: ");
     Serial.println(targetFile);
-    Serial.println("Loop gespeichert und gestartet");
+    Serial.println("Loop gespeichert");
 }
 
 
-void clearLoop()
+void clearLastLoop(bool startPreviousLoop)
 {
-    if (recording) {
-        stopRecording();
-    }
-
-    playSdRaw1.stop();
-    loopAvailable = false;
-    currentLoopFile = LOOP_FILE;
-
     if (!sdCardReady) {
         Serial.println("Loop kann nicht gelöscht werden: SD-Karte fehlt");
         return;
     }
 
-    for (uint8_t i = 0; i < LOOP_FILE_COUNT; i++) {
+    recordingRequest = false;
+    countInStarted = false;
+    countInElapsedBeats = 0;
+    if (recording) {
+        stopRecording();
+    }
+
+    if (loopHistoryCount == 0) {
+        Serial.println("Kein gespeicherter Loop zum Löschen");
+        return;
+    }
+
+    const uint8_t deletedSlot = loopHistory[loopHistoryCount - 1];
+    playSdRaw1.stop();
+    if (SD.exists(LOOP_FILES[deletedSlot]) &&
+        !SD.remove(LOOP_FILES[deletedSlot])) {
+        Serial.print("Fehler: Loop-Datei konnte nicht gelöscht werden: ");
+        Serial.println(LOOP_FILES[deletedSlot]);
+        if (!playSdRaw1.play(currentLoopFile)) {
+            Serial.println("Fehler: Loop konnte nach dem Löschfehler nicht starten");
+        }
+        return;
+    }
+
+    --loopHistoryCount;
+    persistLoopHistory();
+    recordedSamples = 0;
+
+    if (loopHistoryCount > 0) {
+        currentLoopFile = LOOP_FILES[loopHistory[loopHistoryCount - 1]];
+        loopAvailable = true;
+        loopStartBeat = startPreviousLoop && sequencePlaying
+            ? currentSequenceBeat()
+            : 0;
+        if (startPreviousLoop && !playSdRaw1.play(currentLoopFile)) {
+            Serial.println("Fehler: Vorheriger Loop konnte nicht gestartet werden");
+        }
+        Serial.print("Loop gelöscht; vorheriger Loop aktiv: ");
+        Serial.println(currentLoopFile);
+    } else {
+        loopAvailable = false;
+        currentLoopFile = LOOP_FILE;
+        loopStartBeat = 0;
+        Serial.println("Letzter Loop gelöscht");
+    }
+}
+
+void clearAllLoops()
+{
+    if (!sdCardReady) {
+        Serial.println("Loops können nicht gelöscht werden: SD-Karte fehlt");
+        return;
+    }
+
+    recordingRequest = false;
+    clearLoopPending = false;
+    countInStarted = false;
+    countInElapsedBeats = 0;
+    if (recording) {
+        stopRecording();
+    }
+
+    playSdRaw1.stop();
+    for (uint8_t i = 0; i < LOOP_FILE_COUNT; ++i) {
         if (SD.exists(LOOP_FILES[i]) && !SD.remove(LOOP_FILES[i])) {
             Serial.print("Fehler: Loop-Datei konnte nicht gelöscht werden: ");
             Serial.println(LOOP_FILES[i]);
+            loadLoopHistory();
+            if (loopAvailable && !playSdRaw1.play(currentLoopFile)) {
+                Serial.println("Fehler: Verbleibender Loop konnte nicht gestartet werden");
+            }
             return;
         }
     }
 
+    loopHistoryCount = 0;
+    persistLoopHistory();
+    loopAvailable = false;
+    currentLoopFile = LOOP_FILE;
+    loopStartBeat = 0;
     recordedSamples = 0;
-    Serial.println("Loop gelöscht");
+    Serial.println("Alle Loops gelöscht");
 }
 
 void updateSyncIn()
@@ -583,22 +858,55 @@ void updateSequence(uint32_t nowMicros)
         beat = (elapsedMicros / (60000000UL / bpm)) % BEATS_PER_LOOP;
     }
 
-    if (step != lastStep) {
-        lastStep = step;
-        stepNow = step;
-        playDrumStep(step);
-
-        if(step % 4 == 0 && (recording || recordingRequest)) {
-        playMetronome(step);
-        }
-    }
-
     if (beat != lastBeat) {
         lastBeat = beat;
-        if (beat == 0 && loopAvailable) {
+        if (recordingRequest) {
+            if (!countInStarted) {
+                if (beat == BEATS_PER_LOOP / 2) {
+                    countInStarted = true;
+                    countInElapsedBeats = 0;
+                }
+            } else {
+                ++countInElapsedBeats;
+                if (countInElapsedBeats >= 4) {
+                    recordingRequest = false;
+                    countInStarted = false;
+                    countInElapsedBeats = 0;
+                    startRecording(0);
+                }
+            }
+        }
+
+        if (beat == 0 && clearLoopPending) {
+            clearLoopPending = false;
+            clearLastLoop(false);
+        }
+
+        if (beat == loopStartBeat && loopAvailable) {
+            playSdRaw1.stop();
             playSdRaw1.play(currentLoopFile);
         }
     }
+
+    if (step != lastStep) {
+        lastStep = step;
+        if (!recordingRequest) {
+            playDrumStep(step);
+        }
+
+        if (step % 4 == 0 && countInStarted) {
+            playMetronome(step);
+        }
+    }
+}
+
+void startSequence(uint32_t nowMicros)
+{
+    sequencePlaying = true;
+    sequenceStartMicros = nowMicros;
+    lastStep = -1;
+    lastBeat = -1;
+    Serial.println("Sequenz gestartet");
 }
 
 void playDrumStep(uint8_t step)
