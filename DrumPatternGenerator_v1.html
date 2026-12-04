@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TEENSY 4.1 // PATTERN EDITOR</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        bgMain: '#121316',
+                        bgPanel: '#1A1C20',
+                        bgSurface: '#212429',
+                        bgHover: '#282C33',
+                        hairline: '#2A2D34',
+                        accent: '#E06D3B',
+                        accentHover: '#EC7B4A'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0E0F12;
+            color: #D4D7DD;
+            user-select: none;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Präzise, flache Step-Pads ohne überladene Glows */
+        .step-pad {
+            transition: background-color 0.06s ease, border-color 0.06s ease, color 0.06s ease;
+        }
+
+        .step-off {
+            background-color: #16181C;
+            border-color: #2A2D34;
+            color: #525866;
+        }
+        .step-off:hover {
+            background-color: #1F2228;
+            border-color: #3D424D;
+            color: #8A919E;
+        }
+
+        .step-on {
+            background-color: #E06D3B;
+            border-color: #F08252;
+            color: #121316;
+        }
+        .step-on:hover {
+            background-color: #EC7B4A;
+        }
+
+        /* Gedämpfter Zustand bei stummgeschalteter Spur */
+        .track-muted .step-on {
+            background-color: #5C4338;
+            border-color: #755648;
+            color: #1A1C20;
+        }
+
+        /* Dezentes Zahlen-Input ohne Browser-Spinner */
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+
+        /* Minimalistischer Range-Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 8px;
+            border-radius: 2px;
+            background: #D4D7DD;
+            cursor: pointer;
+            margin-top: -5px;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            background: #FFFFFF;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #2A2D34;
+            border-radius: 2px;
+        }
+
+        /* Dezente Scrollbar */
+        ::-webkit-scrollbar {
+            height: 6px;
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #121316;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2A2D34;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-6">
+
+    <!-- Dezente Status-Meldung unten rechts -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Haupt-Container im reduzierten Studio-Design -->
+    <main class="w-full max-w-5xl bg-bgMain border border-hairline rounded-lg shadow-2xl overflow-hidden">
+
+        <!-- 1. SCHLANKE TOP-LEISTE: Titel, Bank-Tabs & Globale Datei-Aktionen -->
+        <header class="bg-bgPanel border-b border-hairline px-4 py-3 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+            <!-- Titel & Bank-Tabs -->
+            <div class="flex flex-wrap items-center gap-4">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-2 h-2 rounded-full bg-accent"></span>
+                    <h1 class="font-mono text-xs sm:text-sm font-semibold tracking-wider text-white">TEENSY 4.1 // PATTERN EDITOR</h1>
+                </div>
+
+                <div class="h-4 w-[1px] bg-hairline hidden sm:block"></div>
+
+                <!-- 3 Bank-Tabs -->
+                <nav class="flex items-center bg-bgMain p-0.5 rounded border border-hairline" aria-label="Pattern Bänke">
+                    <button onclick="selectBank(0)" id="tab-0" class="px-3 py-1 rounded text-xs font-mono font-medium transition cursor-pointer">CUSTOM1.TXT</button>
+                    <button onclick="selectBank(1)" id="tab-1" class="px-3 py-1 rounded text-xs font-mono font-medium transition cursor-pointer">CUSTOM2.TXT</button>
+                    <button onclick="selectBank(2)" id="tab-2" class="px-3 py-1 rounded text-xs font-mono font-medium transition cursor-pointer">CUSTOM3.TXT</button>
+                </nav>
+            </div>
+
+            <!-- Globale Aktionen -->
+            <div class="flex items-center gap-2">
+                <label class="px-3 py-1.5 rounded bg-bgSurface hover:bg-bgHover text-xs font-medium text-slate-300 border border-hairline transition cursor-pointer flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                    <span>Datei laden</span>
+                    <input type="file" id="file-importer" accept=".txt,text/plain" class="hidden" onchange="handleFileImport(event)">
+                </label>
+
+                <button onclick="downloadAllFiles()" class="px-3.5 py-1.5 rounded bg-accent hover:bg-accentHover text-bgMain font-semibold text-xs transition cursor-pointer flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                    <span>Alle 3 herunterladen</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- 2. TRANSPORT- & WERKZEUGLEISTE -->
+        <div class="bg-bgMain border-b border-hairline px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- Links: Transport (Play/Stop) & BPM -->
+            <div class="flex items-center gap-3">
+                <button id="btn-play" onclick="togglePlay()" title="Abspielen / Stopp (Leertaste)" class="px-3.5 py-1.5 rounded bg-bgSurface hover:bg-bgHover text-white border border-hairline font-mono text-xs font-medium flex items-center gap-2 transition cursor-pointer min-w-[92px] justify-center">
+                    <span id="play-indicator" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    <span id="play-text">PLAY</span>
+                </button>
+
+                <div class="flex items-center gap-2 bg-bgPanel px-2.5 py-1 rounded border border-hairline">
+                    <span class="font-mono text-[11px] text-slate-400">BPM</span>
+                    <input id="bpm-slider" type="range" min="60" max="200" value="120" class="w-20 sm:w-24" oninput="updateBPM(this.value)">
+                    <input id="bpm-input" type="number" min="60" max="200" value="120" onchange="updateBPM(this.value)" class="w-10 bg-bgMain border border-hairline rounded px-1 py-0.5 text-center font-mono text-xs text-white focus:outline-none focus:border-accent">
+                </div>
+            </div>
+
+            <!-- Rechts: Format-Umschalter, Presets & Bank leeren -->
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Format-Umschalter -->
+                <button id="btn-format" onclick="toggleSpaceFormat()" title="Ausgabeformat umschalten" class="px-2.5 py-1.5 rounded bg-bgPanel hover:bg-bgSurface text-xs font-mono text-slate-300 border border-hairline transition cursor-pointer">
+                    Format: <span id="format-label" class="text-white">Kompakt (1000...)</span>
+                </button>
+
+                <!-- Preset Dropdown -->
+                <select id="preset-select" onchange="applyPreset(this.value)" class="px-2.5 py-1.5 rounded bg-bgPanel hover:bg-bgSurface text-xs font-sans text-slate-300 border border-hairline focus:outline-none focus:border-accent cursor-pointer">
+                    <option value="" disabled selected>Preset laden...</option>
+                    <option value="fourOnFloor">Four-on-the-Floor</option>
+                    <option value="basicRock">Basic Rock</option>
+                    <option value="electroBreak">Electro / Syncopated</option>
+                </select>
+
+                <!-- Bank leeren -->
+                <button onclick="clearAllTracks()" class="px-2.5 py-1.5 rounded bg-bgPanel hover:bg-red-950/50 text-xs text-slate-400 hover:text-red-300 border border-hairline hover:border-red-900/60 transition cursor-pointer">
+                    Bank leeren
+                </button>
+            </div>
+        </div>
+
+        <!-- 3. HAUPTBEREICH: 3x16 SEQUENZER-MATRIX -->
+        <section class="p-4 sm:p-5 bg-bgMain">
+            <div class="overflow-x-auto pb-1">
+                <div class="min-w-[780px]">
+
+                    <!-- Spalten-Header: 01 bis 16 in vier 4er-Taktgruppen -->
+                    <div class="flex items-center mb-2">
+                        <div class="w-44 shrink-0 pr-3 flex items-center justify-between">
+                            <span class="font-mono text-[10px] uppercase tracking-wider text-slate-500">Kanal</span>
+                            <span class="font-mono text-[10px] uppercase tracking-wider text-slate-500">Mute / Trig</span>
+                        </div>
+                        <div id="step-header-grid" class="flex-1 grid grid-cols-4 gap-2.5">
+                            <!-- Wird per JS befüllt -->
+                        </div>
+                        <div class="w-16 shrink-0 pl-2 text-right font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                            Clear
+                        </div>
+                    </div>
+
+                    <!-- 3 Kanal-Zeilen -->
+                    <div id="tracks-container" class="flex flex-col gap-2">
+                        <!-- Wird per JS befüllt -->
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. UNTEN: KOMPAKTE LIVE-VORSCHAU & EINZEL-DOWNLOAD -->
+        <footer class="bg-bgPanel border-t border-hairline p-4 sm:px-5 sm:py-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            <!-- ASCII Live-Vorschau -->
+            <div class="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 bg-bgMain border border-hairline rounded p-2.5">
+                <div class="flex sm:flex-col justify-between sm:justify-center border-b sm:border-b-0 sm:border-r border-hairline pb-2 sm:pb-0 sm:pr-3 shrink-0">
+                    <span id="preview-filename" class="font-mono text-xs font-semibold text-accent">CUSTOM1.TXT</span>
+                    <span id="byte-counter" class="font-mono text-[11px] text-slate-500">50 Bytes</span>
+                </div>
+
+                <pre id="txt-preview" class="flex-1 font-mono text-xs sm:text-sm text-slate-200 leading-snug tracking-wider overflow-x-auto select-all py-0.5">1000100010001000
+0000100000001000
+1010101010101010</pre>
+
+                <button onclick="copyPreviewToClipboard()" class="px-3 py-1.5 rounded bg-bgSurface hover:bg-bgHover text-xs font-medium text-slate-300 border border-hairline transition cursor-pointer shrink-0">
+                    Kopieren
+                </button>
+            </div>
+
+            <!-- Direkter Download für aktive Datei -->
+            <button onclick="downloadCurrentFile()" class="px-4 py-3 rounded bg-bgSurface hover:bg-bgHover text-white border border-hairline hover:border-slate-500 font-medium text-xs transition cursor-pointer flex items-center justify-center gap-2 shrink-0">
+                <svg class="w-4 h-4 text-accent" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                <span><span id="btn-single-filename" class="font-mono font-semibold">CUSTOM1.TXT</span> speichern</span>
+            </button>
+        </footer>
+
+    </main>
+
+    <script>
+        /**
+         * ============================================================================
+         * TEENSY 4.1 // PATTERN EDITOR - CORE & WEB AUDIO SYNTHESIZER
+         * ============================================================================
+         */
+
+        const FILE_NAMES = ['CUSTOM1.TXT', 'CUSTOM2.TXT', 'CUSTOM3.TXT'];
+        const STORAGE_KEY = 'teensy_pattern_editor_v2';
+
+        const TRACK_DEFS = [
+            { id: 0, label: 'CH 1 // KICK' },
+            { id: 1, label: 'CH 2 // SNARE' },
+            { id: 2, label: 'CH 3 // HI-HAT' }
+        ];
+
+        const defaultState = {
+            currentBank: 0,
+            useSpaces: false,
+            bpm: 120,
+            muted: [false, false, false],
+            banks: [
+                // Bank 0: CUSTOM1.TXT (Four-on-the-Floor)
+                [
+                    [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0],
+                    [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+                    [0,0,1,0, 0,0,1,0, 0,0,1,0, 0,0,1,0]
+                ],
+                // Bank 1: CUSTOM2.TXT (Basic Rock)
+                [
+                    [1,0,0,0, 0,0,0,0, 1,0,1,0, 0,0,0,0],
+                    [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+                    [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0]
+                ],
+                // Bank 2: CUSTOM3.TXT (Electro / Syncopated)
+                [
+                    [1,0,0,1, 0,0,1,0, 0,0,0,0, 1,0,0,0],
+                    [0,0,0,0, 1,0,0,0, 0,1,0,0, 1,0,0,1],
+                    [1,1,1,0, 1,1,1,0, 1,1,1,0, 1,1,1,1]
+                ]
+            ]
+        };
+
+        let appState = loadState();
+
+        // Drag-to-Paint Status
+        let isDrawing = false;
+        let drawTargetValue = 1;
+
+        // Sequenzer & Web Audio Status
+        let isPlaying = false;
+        let currentStep = -1;
+        let timerID = null;
+        let audioCtx = null;
+        let noiseBuffer = null; // Wiederverwendbarer 1-Sekunden White-Noise-Buffer
+
+        function loadState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed && Array.isArray(parsed.banks) && parsed.banks.length === 3) {
+                        if (!Array.isArray(parsed.muted)) parsed.muted = [false, false, false];
+                        return parsed;
+                    }
+                }
+            } catch (e) {
+                console.warn('LocalStorage Lese-Fehler:', e);
+            }
+            return JSON.parse(JSON.stringify(defaultState));
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                console.warn('LocalStorage Schreib-Fehler:', e);
+            }
+        }
+
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'px-3.5 py-2 rounded bg-bgPanel border border-hairline shadow-lg font-mono text-xs text-slate-200 transition-opacity duration-200 opacity-0';
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => toast.classList.remove('opacity-0'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0');
+                setTimeout(() => toast.remove(), 200);
+            }, 2400);
+        }
+
+        /**
+         * ============================================================================
+         * WEB AUDIO API DRUM-SYNTHESIZER
+         * ============================================================================
+         */
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContextClass();
+
+                // 1 Sekunde White-Noise-Buffer einmalig erzeugen (für knackige Hi-Hat & Snare)
+                const bufferSize = audioCtx.sampleRate * 1.0;
+                noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const output = noiseBuffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    output[i] = Math.random() * 2 - 1;
+                }
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function triggerDrumSound(trackIndex, ignoreMute = false) {
+            if (!ignoreMute && appState.muted[trackIndex]) return;
+            initAudio();
+            const now = audioCtx.currentTime;
+
+            if (trackIndex === 0) {
+                // CH 1: KICK (Punchige Sinus-Welle 140Hz -> 42Hz über 0.15s, Gain 0.9)
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+
+                osc.frequency.setValueAtTime(140, now);
+                osc.frequency.exponentialRampToValueAtTime(42, now + 0.15);
+
+                gain.gain.setValueAtTime(0.9, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.27);
+
+            } else if (trackIndex === 1) {
+                // CH 2: SNARE (Body-Tone 180Hz -> 90Hz + Highpass Noise ab 1000Hz, Gain 0.65)
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = noiseBuffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'highpass';
+                filter.frequency.setValueAtTime(1000, now);
+
+                const noiseGain = audioCtx.createGain();
+                noiseGain.gain.setValueAtTime(0.65, now);
+                noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+                noise.connect(filter);
+                filter.connect(noiseGain);
+                noiseGain.connect(audioCtx.destination);
+                noise.start(now);
+                noise.stop(now + 0.19);
+
+                // Body-Tone
+                const osc = audioCtx.createOscillator();
+                const oscGain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(180, now);
+                osc.frequency.exponentialRampToValueAtTime(90, now + 0.1);
+
+                oscGain.gain.setValueAtTime(0.5, now);
+                oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+                osc.connect(oscGain);
+                oscGain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.13);
+
+            } else if (trackIndex === 2) {
+                // CH 3: HI-HAT (1s White Noise -> Highpass 6000Hz -> Peaking 8500Hz +6dB -> Gain 0.55, 75ms Decay)
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = noiseBuffer;
+
+                const highpass = audioCtx.createBiquadFilter();
+                highpass.type = 'highpass';
+                highpass.frequency.setValueAtTime(6000, now);
+                highpass.Q.setValueAtTime(1.0, now);
+
+                const peaking = audioCtx.createBiquadFilter();
+                peaking.type = 'peaking';
+                peaking.frequency.setValueAtTime(8500, now);
+                peaking.gain.setValueAtTime(6, now);
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.55, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+                noise.connect(highpass);
+                highpass.connect(peaking);
+                peaking.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                noise.start(now);
+                noise.stop(now + 0.085);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * SEQUENZER TRANSPORT & TIMING
+         * ============================================================================
+         */
+        function togglePlay() {
+            if (isPlaying) {
+                stopSequencer();
+            } else {
+                startSequencer();
+            }
+        }
+
+        function startSequencer() {
+            initAudio();
+            isPlaying = true;
+            currentStep = -1;
+
+            document.getElementById('play-text').textContent = 'STOP';
+            const indicator = document.getElementById('play-indicator');
+            indicator.classList.remove('bg-slate-500');
+            indicator.classList.add('bg-accent');
+
+            tickStep();
+            scheduleNextTick();
+        }
+
+        function stopSequencer() {
+            isPlaying = false;
+            clearTimeout(timerID);
+            currentStep = -1;
+            updatePlayheadUI();
+
+            document.getElementById('play-text').textContent = 'PLAY';
+            const indicator = document.getElementById('play-indicator');
+            indicator.classList.remove('bg-accent');
+            indicator.classList.add('bg-slate-500');
+        }
+
+        function scheduleNextTick() {
+            if (!isPlaying) return;
+            const stepDurationMs = (60 / appState.bpm / 4) * 1000;
+            timerID = setTimeout(() => {
+                tickStep();
+                scheduleNextTick();
+            }, stepDurationMs);
+        }
+
+        function tickStep() {
+            currentStep = (currentStep + 1) % 16;
+            const pattern = appState.banks[appState.currentBank];
+
+            for (let track = 0; track < 3; track++) {
+                if (pattern[track][currentStep] === 1 && !appState.muted[track]) {
+                    triggerDrumSound(track);
+                }
+            }
+
+            updatePlayheadUI();
+        }
+
+        function updatePlayheadUI() {
+            // Alle Lauflicht-Balken & Nummern zurücksetzen
+            for (let s = 0; s < 16; s++) {
+                const led = document.getElementById(`playhead-led-${s}`);
+                const num = document.getElementById(`step-num-${s}`);
+                if (led) {
+                    led.className = s === currentStep
+                        ? 'h-1 w-full rounded-full bg-white mb-1 transition-colors duration-75'
+                        : 'h-1 w-full rounded-full bg-transparent mb-1 transition-colors duration-75';
+                }
+                if (num) {
+                    num.className = s === currentStep
+                        ? 'text-center font-mono text-[11px] font-bold text-white'
+                        : `text-center font-mono text-[11px] ${s % 4 === 0 ? 'text-slate-300 font-medium' : 'text-slate-500'}`;
+                }
+            }
+        }
+
+        function updateBPM(val) {
+            let num = parseInt(val, 10);
+            if (isNaN(num)) num = 120;
+            num = Math.max(60, Math.min(200, num));
+            appState.bpm = num;
+
+            document.getElementById('bpm-slider').value = num;
+            document.getElementById('bpm-input').value = num;
+            saveState();
+        }
+
+        // Leertaste als Play/Stop Shortcut (außer wenn ein Input fokussiert ist)
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'SELECT') {
+                e.preventDefault();
+                togglePlay();
+            }
+        });
+
+        /**
+         * ============================================================================
+         * MATRIX RENDERING & DRAG-TO-PAINT INTERAKTION
+         * ============================================================================
+         */
+        function renderStepHeader() {
+            const headerGrid = document.getElementById('step-header-grid');
+            headerGrid.innerHTML = '';
+
+            for (let bar = 0; bar < 4; bar++) {
+                const barGroup = document.createElement('div');
+                barGroup.className = `grid grid-cols-4 gap-1 px-1.5 py-1 rounded ${bar % 2 === 0 ? 'bg-bgPanel/70' : 'bg-bgPanel/30'} border border-hairline/60`;
+
+                for (let s = 0; s < 4; s++) {
+                    const stepIndex = bar * 4 + s;
+                    const cell = document.createElement('div');
+                    cell.className = 'flex flex-col items-center';
+
+                    // Lauflicht-Indikator über den Steps
+                    const led = document.createElement('div');
+                    led.id = `playhead-led-${stepIndex}`;
+                    led.className = 'h-1 w-full rounded-full bg-transparent mb-1';
+
+                    const num = document.createElement('span');
+                    num.id = `step-num-${stepIndex}`;
+                    num.className = `text-center font-mono text-[11px] ${s === 0 ? 'text-slate-300 font-medium' : 'text-slate-500'}`;
+                    num.textContent = String(stepIndex + 1).padStart(2, '0');
+
+                    cell.appendChild(led);
+                    cell.appendChild(num);
+                    barGroup.appendChild(cell);
+                }
+                headerGrid.appendChild(barGroup);
+            }
+        }
+
+        function renderMatrix() {
+            const container = document.getElementById('tracks-container');
+            container.innerHTML = '';
+            const currentMatrix = appState.banks[appState.currentBank];
+
+            for (let trackIdx = 0; trackIdx < 3; trackIdx++) {
+                const isMuted = appState.muted[trackIdx];
+
+                const row = document.createElement('div');
+                row.id = `track-row-${trackIdx}`;
+                row.className = `flex items-center bg-bgPanel border border-hairline rounded px-2.5 py-2 ${isMuted ? 'track-muted' : ''}`;
+
+                // 1. Links: Kanalname + Mute ("M") & Test-Trigger
+                const leftControls = document.createElement('div');
+                leftControls.className = 'w-44 shrink-0 pr-3 flex items-center justify-between gap-1.5';
+
+                const triggerBtn = document.createElement('button');
+                triggerBtn.type = 'button';
+                triggerBtn.title = 'Sound vorhören';
+                triggerBtn.onclick = () => triggerDrumSound(trackIdx, true);
+                triggerBtn.className = 'font-mono text-xs font-medium text-slate-200 hover:text-accent transition text-left truncate cursor-pointer';
+                triggerBtn.textContent = TRACK_DEFS[trackIdx].label;
+
+                const muteBtn = document.createElement('button');
+                muteBtn.type = 'button';
+                muteBtn.title = isMuted ? 'Stummschaltung aufheben' : 'Kanal stummschalten';
+                muteBtn.onclick = () => toggleTrackMute(trackIdx);
+                muteBtn.textContent = 'M';
+                muteBtn.className = `w-6 h-6 rounded font-mono text-[11px] font-semibold border transition cursor-pointer shrink-0 ${
+                    isMuted
+                        ? 'bg-amber-600/90 border-amber-500 text-bgMain'
+                        : 'bg-bgMain border-hairline text-slate-400 hover:text-white hover:border-slate-500'
+                }`;
+
+                leftControls.appendChild(triggerBtn);
+                leftControls.appendChild(muteBtn);
+                row.appendChild(leftControls);
+
+                // 2. Mitte: 16 Steps in vier 4er-Taktgruppen
+                const stepsWrapper = document.createElement('div');
+                stepsWrapper.className = 'flex-1 grid grid-cols-4 gap-2.5';
+
+                for (let bar = 0; bar < 4; bar++) {
+                    const barBlock = document.createElement('div');
+                    barBlock.className = `grid grid-cols-4 gap-1 p-1 rounded ${bar % 2 === 0 ? 'bg-bgMain/80' : 'bg-bgMain/40'} border border-hairline/70`;
+
+                    for (let s = 0; s < 4; s++) {
+                        const stepIdx = bar * 4 + s;
+                        const isActive = currentMatrix[trackIdx][stepIdx] === 1;
+
+                        const pad = document.createElement('button');
+                        pad.id = `pad-${trackIdx}-${stepIdx}`;
+                        pad.type = 'button';
+                        pad.setAttribute('aria-label', `${TRACK_DEFS[trackIdx].label} Step ${stepIdx + 1}`);
+                        pad.textContent = isActive ? '1' : '0';
+                        pad.className = `step-pad h-10 rounded border font-mono text-xs font-semibold flex items-center justify-center cursor-pointer ${
+                            isActive ? 'step-on' : 'step-off'
+                        }`;
+
+                        // Drag-to-Paint Events
+                        pad.addEventListener('mousedown', (e) => {
+                            e.preventDefault();
+                            isDrawing = true;
+                            drawTargetValue = currentMatrix[trackIdx][stepIdx] === 1 ? 0 : 1;
+                            setStepValue(trackIdx, stepIdx, drawTargetValue);
+                            if (drawTargetValue === 1 && !isPlaying) {
+                                triggerDrumSound(trackIdx);
+                            }
+                        });
+
+                        pad.addEventListener('mouseenter', () => {
+                            if (isDrawing) {
+                                setStepValue(trackIdx, stepIdx, drawTargetValue);
+                            }
+                        });
+
+                        barBlock.appendChild(pad);
+                    }
+                    stepsWrapper.appendChild(barBlock);
+                }
+                row.appendChild(stepsWrapper);
+
+                // 3. Rechts: Spur leeren
+                const rightControls = document.createElement('div');
+                rightControls.className = 'w-16 shrink-0 pl-2 flex justify-end';
+
+                const clearBtn = document.createElement('button');
+                clearBtn.type = 'button';
+                clearBtn.textContent = 'CLR';
+                clearBtn.title = 'Spur auf 0 setzen';
+                clearBtn.onclick = () => clearTrack(trackIdx);
+                clearBtn.className = 'px-2 py-1 rounded bg-bgMain hover:bg-bgHover border border-hairline font-mono text-[10px] text-slate-400 hover:text-slate-200 transition cursor-pointer';
+
+                rightControls.appendChild(clearBtn);
+                row.appendChild(rightControls);
+
+                container.appendChild(row);
+            }
+        }
+
+        window.addEventListener('mouseup', () => {
+            isDrawing = false;
+        });
+
+        function setStepValue(trackIdx, stepIdx, val) {
+            const matrix = appState.banks[appState.currentBank];
+            if (matrix[trackIdx][stepIdx] === val) return;
+
+            matrix[trackIdx][stepIdx] = val;
+            saveState();
+
+            const pad = document.getElementById(`pad-${trackIdx}-${stepIdx}`);
+            if (pad) {
+                const isActive = val === 1;
+                pad.textContent = isActive ? '1' : '0';
+                pad.className = `step-pad h-10 rounded border font-mono text-xs font-semibold flex items-center justify-center cursor-pointer ${
+                    isActive ? 'step-on' : 'step-off'
+                }`;
+            }
+
+            updatePreview();
+        }
+
+        function toggleTrackMute(trackIdx) {
+            appState.muted[trackIdx] = !appState.muted[trackIdx];
+            saveState();
+            renderMatrix();
+        }
+
+        /**
+         * ============================================================================
+         * BANK-WECHSEL, PRESETS & PATTERN-WERKZEUGE
+         * ============================================================================
+         */
+        function selectBank(bankIdx) {
+            appState.currentBank = bankIdx;
+            saveState();
+            updateBankTabsUI();
+            renderMatrix();
+            updatePreview();
+        }
+
+        function updateBankTabsUI() {
+            for (let i = 0; i < 3; i++) {
+                const tab = document.getElementById(`tab-${i}`);
+                if (i === appState.currentBank) {
+                    tab.className = 'px-3 py-1 rounded text-xs font-mono font-semibold transition cursor-pointer bg-bgSurface text-white border border-hairline';
+                } else {
+                    tab.className = 'px-3 py-1 rounded text-xs font-mono font-medium transition cursor-pointer text-slate-400 hover:text-slate-200 border border-transparent';
+                }
+            }
+
+            const activeFile = FILE_NAMES[appState.currentBank];
+            document.getElementById('preview-filename').textContent = activeFile;
+            document.getElementById('btn-single-filename').textContent = activeFile;
+        }
+
+        function clearTrack(trackIdx) {
+            appState.banks[appState.currentBank][trackIdx].fill(0);
+            saveState();
+            renderMatrix();
+            updatePreview();
+        }
+
+        function clearAllTracks() {
+            const matrix = appState.banks[appState.currentBank];
+            for (let t = 0; t < 3; t++) matrix[t].fill(0);
+            saveState();
+            renderMatrix();
+            updatePreview();
+            showToast(`${FILE_NAMES[appState.currentBank]} geleert.`);
+        }
+
+        function applyPreset(presetName) {
+            if (!presetName) return;
+            let pattern = null;
+
+            if (presetName === 'fourOnFloor') {
+                pattern = [
+                    [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0],
+                    [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+                    [0,0,1,0, 0,0,1,0, 0,0,1,0, 0,0,1,0]
+                ];
+            } else if (presetName === 'basicRock') {
+                pattern = [
+                    [1,0,0,0, 0,0,0,0, 1,0,1,0, 0,0,0,0],
+                    [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+                    [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0]
+                ];
+            } else if (presetName === 'electroBreak') {
+                pattern = [
+                    [1,0,0,1, 0,0,1,0, 0,0,0,0, 1,0,0,0],
+                    [0,0,0,0, 1,0,0,0, 0,1,0,0, 1,0,0,1],
+                    [1,1,1,0, 1,1,1,0, 1,1,1,0, 1,1,1,1]
+                ];
+            }
+
+            if (pattern) {
+                appState.banks[appState.currentBank] = pattern;
+                saveState();
+                renderMatrix();
+                updatePreview();
+                showToast(`Preset in ${FILE_NAMES[appState.currentBank]} geladen.`);
+            }
+            document.getElementById('preset-select').value = '';
+        }
+
+        /**
+         * ============================================================================
+         * ASCII VORSCHAU, EXPORT & IMPORT
+         * ============================================================================
+         */
+        function generateTxtContent(bankIdx) {
+            const matrix = appState.banks[bankIdx];
+            const separator = appState.useSpaces ? ' ' : '';
+            return matrix.map(row => row.join(separator)).join('\n');
+        }
+
+        function toggleSpaceFormat() {
+            appState.useSpaces = !appState.useSpaces;
+            saveState();
+            updateFormatLabel();
+            updatePreview();
+        }
+
+        function updateFormatLabel() {
+            document.getElementById('format-label').textContent = appState.useSpaces
+                ? 'Leerzeichen (1 0 0 0...)'
+                : 'Kompakt (1000...)';
+        }
+
+        function updatePreview() {
+            const content = generateTxtContent(appState.currentBank);
+            document.getElementById('txt-preview').textContent = content;
+            const bytes = new Blob([content]).size;
+            document.getElementById('byte-counter').textContent = `${bytes} Bytes`;
+        }
+
+        function copyPreviewToClipboard() {
+            const content = generateTxtContent(appState.currentBank);
+            const textarea = document.createElement('textarea');
+            textarea.value = content;
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('ASCII-Pattern kopiert.');
+            } catch (e) {
+                showToast('Kopieren fehlgeschlagen.');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function triggerFileDownload(filename, content) {
+            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function downloadCurrentFile() {
+            const idx = appState.currentBank;
+            const filename = FILE_NAMES[idx];
+            triggerFileDownload(filename, generateTxtContent(idx));
+            showToast(`${filename} gespeichert.`);
+        }
+
+        function downloadAllFiles() {
+            FILE_NAMES.forEach((filename, idx) => {
+                setTimeout(() => {
+                    triggerFileDownload(filename, generateTxtContent(idx));
+                }, idx * 250);
+            });
+            showToast('CUSTOM1.TXT, CUSTOM2.TXT & CUSTOM3.TXT gespeichert.');
+        }
+
+        function handleFileImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const lines = e.target.result.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+                    if (lines.length < 3) throw new Error('Mindestens 3 Zeilen erforderlich.');
+
+                    const parsedMatrix = [];
+                    for (let r = 0; r < 3; r++) {
+                        const bits = lines[r].match(/[01]/g);
+                        if (!bits || bits.length < 16) {
+                            throw new Error(`Zeile ${r + 1} hat weniger als 16 Binärwerte.`);
+                        }
+                        parsedMatrix.push(bits.slice(0, 16).map(Number));
+                    }
+
+                    appState.banks[appState.currentBank] = parsedMatrix;
+                    saveState();
+                    renderMatrix();
+                    updatePreview();
+                    showToast(`${file.name} in ${FILE_NAMES[appState.currentBank]} geladen.`);
+                } catch (err) {
+                    showToast(`Fehler: ${err.message}`);
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('bpm-slider').value = appState.bpm;
+            document.getElementById('bpm-input').value = appState.bpm;
+            updateFormatLabel();
+            renderStepHeader();
+            updateBankTabsUI();
+            renderMatrix();
+            updatePreview();
+        });
+    </script>
+</body>
+</html>
