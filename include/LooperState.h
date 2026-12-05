@@ -16,6 +16,7 @@ constexpr uint32_t REC_LED_PULSE_US = 80000;
 constexpr uint8_t REC_LED = 33;
 constexpr uint8_t BPM_POT_PIN = 38;
 constexpr uint8_t DRUM_STYLE_POT_PIN = 40;
+constexpr uint8_t MAIN_VOL_PIN = 39;
 constexpr uint8_t SYNC_IN_PIN = 34; // Soll der Volume Button werden -- MainMixer Volume
 constexpr uint8_t DRUM_VOL_PIN = 41;
 
@@ -71,12 +72,15 @@ extern AudioEffectEnvelope hiHatEnvelope;
 extern AudioEffectEnvelope MetronomeEnvelope;
 extern AudioPlaySdRaw playSdRaw1;
 extern AudioMixer4 drumMixer;
+extern AudioMixer4 mixerL;
+extern AudioMixer4 mixerR;
 extern AudioRecordQueue recordQueue;
 extern LiquidCrystal lcd;
 
 extern uint32_t bpm;
 extern uint32_t pendingBpm;
 extern uint8_t selectedDrumStyle;
+extern uint8_t mainVolumePercent;
 
 extern bool sdCardReady;
 extern bool sequencePlaying;

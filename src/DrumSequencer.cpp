@@ -121,7 +121,7 @@ void updateBpm()
     }
 
     const uint32_t potValue = potTotal / 8;
-    const uint32_t newBpm = map(potValue, 0, 1023, MIN_BPM, MAX_BPM);
+    const uint32_t newBpm = map(potValue, 1023, 0, MIN_BPM, MAX_BPM);
     const int32_t bpmDelta =
         static_cast<int32_t>(newBpm) - static_cast<int32_t>(pendingBpm);
 
@@ -244,7 +244,7 @@ void updateDrumStyle()
         potTotal += analogRead(DRUM_STYLE_POT_PIN);
     }
 
-    const uint32_t potValue = potTotal / 8;
+    const uint32_t potValue = 1023 - potTotal / 8;
     constexpr uint32_t OFF_THRESHOLD = 48;
     uint8_t newStyle = 0;
 
@@ -261,6 +261,34 @@ void updateDrumStyle()
         Serial.print("Drum-Style: ");
         Serial.println(DRUM_STYLE_NAMES[selectedDrumStyle]);
     }
+}
+
+void updateVol()
+{
+    uint32_t potTotal = 0;
+    for (uint8_t i = 0; i < 8; ++i) {
+        potTotal += analogRead(MAIN_VOL_PIN);
+    }
+
+    const uint32_t potValue = potTotal / 8;
+    const int mainVol = map(potValue, 1023, 0, 0, 100);
+    mainVolumePercent = static_cast<uint8_t>(mainVol);
+
+    static int lastMainVol = -1;
+    if (mainVol == lastMainVol) {
+        return;
+    }
+
+    const float gain = mainVol / 100.0f;
+    mixerL.gain(0, gain);
+    mixerL.gain(1, gain);
+    mixerL.gain(2, gain);
+    mixerL.gain(3, gain);
+    mixerR.gain(0, gain);
+    mixerR.gain(1, gain);
+    mixerR.gain(2, gain);
+    mixerR.gain(3, gain);
+    lastMainVol = mainVol;
 }
 
 void playMetronome(uint8_t step)

@@ -21,6 +21,7 @@ void updateDisplay(uint8_t genreIndex)
 {
     static uint32_t lastBlinkMillis = 0;
     static uint32_t displayedBpm = UINT32_MAX;
+    static uint8_t displayedVolume = UINT8_MAX;
     static uint8_t displayedGenre = UINT8_MAX;
     static uint8_t displayedRecording = UINT8_MAX;
     static int displayedBeat = -2;
@@ -45,12 +46,14 @@ void updateDisplay(uint8_t genreIndex)
         recVisible = false;
     }
 
-    if (displayedBpm != bpm) {
+    if (displayedBpm != bpm || displayedVolume != mainVolumePercent) {
         char line[21];
-        snprintf(line, sizeof(line), "BPM: %lu",
-                 static_cast<unsigned long>(bpm));
+        snprintf(line, sizeof(line), "BPM:%lu      VOL:%u%%",
+                 static_cast<unsigned long>(bpm),
+                 static_cast<unsigned int>(mainVolumePercent));
         writeDisplayLine(0, line);
         displayedBpm = bpm;
+        displayedVolume = mainVolumePercent;
     }
 
     if (displayedGenre != genreIndex) {

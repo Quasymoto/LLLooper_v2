@@ -9,10 +9,6 @@
 #include "DrumSequencer.h"
 #include "Utilities.h"
 
-uint32_t bpm = 120;
-uint32_t pendingBpm = 120;
-uint8_t selectedDrumStyle = 0;
-
 const char LOOP_FILE[] = "LOOP1.RAW";
 const char LOOP_FILE2[] = "LOOP2.RAW";
 const char LOOP_FILE3[] = "LOOP3.RAW";
@@ -96,6 +92,12 @@ uint32_t sequenceStartMicros = 0;
 int lastStep = -1;
 int lastBeat = -1;
 
+uint32_t bpm = 120;
+uint32_t pendingBpm = 120;
+uint8_t selectedDrumStyle = 0;
+uint8_t mainVolumePercent = 0;
+
+
 void setup()
 {
     Serial.begin(9600);
@@ -115,6 +117,7 @@ void setup()
     pinMode(BPM_POT_PIN, INPUT);
     pinMode(DRUM_VOL_PIN, INPUT);
     pinMode(DRUM_STYLE_POT_PIN, INPUT);
+    pinMode(MAIN_VOL_PIN, INPUT);
     pinMode(REC_LED, OUTPUT);
     digitalWrite(REC_LED, LOW);
     pinMode(SYNC_IN_PIN, INPUT_PULLDOWN);
@@ -263,6 +266,7 @@ void loop()
     updateSequence(micros());
     updateDrumStyle();
     updateRecordLed();
-    updateDisplay(selectedDrumStyle);
     updateDrumVol();
+    updateVol();
+    updateDisplay(selectedDrumStyle);
 }

@@ -8,7 +8,7 @@ Ein Audio-Looper mit Drum-Sequenzer für den Teensy 4.1. Das Line-In-Signal und 
 - Bis zu vier Loops auf der SD-Karte; der zuletzt aufgenommene Loop wird wiedergegeben
 - Tempo von 80 bis 180 BPM, über Regler oder externen Sync-Eingang
 - Fünf eingebaute Drum-Styles sowie drei benutzerdefinierte Patterns
-- 20×4-LCD für Tempo, Drum-Style, Aufnahmestatus und Sequenzfortschritt
+- 20×4-LCD für Tempo, Main-Volume, Drum-Style, Aufnahmestatus und Sequenzfortschritt
 
 Die Loopdauer richtet sich nach dem Tempo: Bei 120 BPM dauert ein Loop 4 Sekunden. Der interne Aufnahme-Puffer ist auf maximal 7 Sekunden ausgelegt.
 
@@ -29,6 +29,7 @@ Die Loopdauer richtet sich nach dem Tempo: Bei 120 BPM dauert ein Loop 4 Sekunde
 | REC-LED | 33 |
 | Externer Sync-Eingang | 34 |
 | BPM-Potentiometer | 38 |
+| Main-Volume-Potentiometer | 39 |
 | Drum-Style-Potentiometer | 40 |
 | Drum-Volume-Potentiometer | 41 |
 | LCD RS / Enable | 24 / 25 |
@@ -43,6 +44,7 @@ Die Taster werden zwischen dem jeweiligen Eingang und GND angeschlossen (interne
 - **CLEAR LOOP kurz drücken:** Löscht den letzten Loop. Bei laufendem Sequenzer geschieht das am nächsten Loop-Anfang; bei gestopptem Sequenzer sofort. Ein älterer Loop wird danach wieder zum aktuellen Loop.
 - **CLEAR LOOP mindestens 1,5 Sekunden halten:** Löscht alle Loop-Dateien von der SD-Karte. Dieser Vorgang ist nicht rückgängig zu machen.
 - **BPM:** Regelt das Tempo zwischen 80 und 180 BPM. Änderungen während der Wiedergabe werden am nächsten Sequenzer-Schritt übernommen.
+- **MAIN VOL:** Regelt die Lautstärke des Main-Mixers.
 - **DRUM STYLE:** Wählt OFF, Rock, Pop, Hip-hop, Jazz, Blues oder Custom 1–3.
 - **DRUM VOL:** Regelt ausschließlich die Lautstärke der Drum-Begleitung.
 - **SYNC IN:** Externe Taktimpulse zwischen 80 und 180 BPM übernehmen die Temposteuerung. Wenn der externe Takt ausbleibt, wechselt der Looper zurück zum BPM-Potentiometer.
